@@ -2575,6 +2575,9 @@ def HC_generate_neighbours(route):
 # Step 6: Steepest-Ascent Hill Climbing
 # Adapted for minimizing route distance
 
+# Smallest distance difference (km) accepted as a real improvement.
+MINIMUM_IMPROVEMENT = 1e-9
+
 def hill_climbing(initial_route):
 
     current_route = initial_route.copy()
@@ -2604,7 +2607,9 @@ def hill_climbing(initial_route):
                 neighbour
             )
 
-            if neighbour_distance < best_distance:
+            # Accept a neighbour only if it is really shorter, not just
+            # different because of floating-point rounding error.
+            if neighbour_distance < best_distance - MINIMUM_IMPROVEMENT:
 
                 best_distance = neighbour_distance
                 best_neighbour = neighbour
@@ -3950,6 +3955,9 @@ def generate_route_neighbours(route):
     return neighbours
 
 
+# Smallest distance difference (km) accepted as a real improvement.
+MINIMUM_IMPROVEMENT = 1e-9
+
 def hill_climbing_optimizer(initial_route, pathfinder="A*"):
     """Use steepest-descent Hill Climbing to reduce collection-route distance."""
     current_route = initial_route.copy()
@@ -3969,7 +3977,9 @@ def hill_climbing_optimizer(initial_route, pathfinder="A*"):
             )
             neighbour_distance = neighbour_result["total_distance"]
 
-            if neighbour_distance < best_distance:
+            # Accept a neighbour only if it is really shorter, not just
+            # different because of floating-point rounding error.
+            if neighbour_distance < best_distance - MINIMUM_IMPROVEMENT:
                 best_distance = neighbour_distance
                 best_route = neighbour
 
@@ -4163,7 +4173,6 @@ def compare_pathfinding_algorithms():
         "DFS",
         "IDDFS",
         "UCS",
-        "Greedy Best First",
         "A*"
     ]
 

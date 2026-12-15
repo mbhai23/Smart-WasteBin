@@ -20,10 +20,10 @@ button,select{width:100%;margin:3px 0;padding:6px;border-radius:6px;border:1px s
 <button id="snd">Sound: on</button><div class="tabs"><button data-t="0" class="on">Simulate</button><button data-t="1">Operate</button><button data-t="2">Report</button></div>
 <div id="t0">Algorithm 1<select id="a1"></select>Algorithm 2<select id="a2"></select><button id="gen">Generate Route</button></div>
 <div id="t1" hidden><button id="traffic">Start traffic</button><button id="jamb">Heavy traffic ahead</button><button id="block">Close a road ahead</button>Jam clears in<select id="wait"><option value="2">2 min</option><option value="5">5 min</option><option value="15" selected>15 min</option></select>Clicking a route road makes<select id="mode"><option value="jam">heavy traffic</option><option value="reroute">a closure</option></select><button id="go">Start / pause truck</button><button id="reset">Reset simulation</button><div class="tabs"><button id="zin">＋</button><button id="zout">－</button><button id="follow">Follow truck</button></div></div>
-<div id="t2" hidden><button id="all">Compare all 12 combinations</button><div id="rep"></div></div>
+<div id="t2" hidden><button id="all">Compare all 11 in-scope combinations</button><div id="rep"></div></div>
 <div id="msg">Choose algorithms, then generate.</div></div></div><script>
 const $=id=>document.getElementById(id), post=(type,o)=>parent.postMessage({isStreamlitMessage:true,type,...o},"*");
-let D,runs=[],sel=0,path=[],stops=[],pos=0,moving=false,blocked=[],old=null,traffic=false,cars=[],pend=0,table=[],note="No",V=[-230,-20,1090,660],A=-.3,T=.68,jams=[],timer=0,auto=false,last=0,ready=false;
+let D,runs=[],sel=0,path=[],stops=[],pos=0,moving=false,blocked=[],old=null,traffic=false,cars=[],pend=0,comparisonRuns=[],note="No",V=[-230,-20,1090,660],A=-.3,T=.68,jams=[],timer=0,auto=false,last=0,ready=false;
 const T3=window.THREE, K=100;                       // 1 km = 100 scene units
 let scene,cam,ren,truck,wheels=[],gRoute,gJam,gPts,gCars,follow=false,target,R=285,th=.25,ph=.82,meshes=[];
 const N=n=>D.nodes[n], V3=(p,h=0)=>new T3.Vector3(p[0]*K,h,p[1]*K);
@@ -113,8 +113,10 @@ function base(){scene=new T3.Scene();scene.background=new T3.Color(0x9fc4dd);sce
 function view(){cam.position.set(target.x+R*Math.cos(ph)*Math.sin(th),target.y+R*Math.sin(ph),target.z+R*Math.cos(ph)*Math.cos(th));cam.lookAt(target)}
 function controls(){const c=ren.domElement;let d=null;c.oncontextmenu=e=>e.preventDefault();
  c.onpointerdown=e=>{d={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,rot:e.button==2||e.ctrlKey||e.shiftKey};c.setPointerCapture(e.pointerId)};
- c.onpointermove=e=>{if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;if(d.rot){th-=dx*.006;ph=Math.max(.18,Math.min(1.5,ph+dy*.005))}
+ c.onpointermove=e=>{if(!d){const ray=new T3.Raycaster();ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:-e.clientY/innerHeight*2+1},cam);c.style.cursor=ray.intersectObject(truck,true).length?"pointer":"grab";return}
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;d.x=e.clientX;d.y=e.clientY;if(d.rot){th-=dx*.006;ph=Math.max(.18,Math.min(1.5,ph+dy*.005))}
   else{follow=false;const k=R/innerHeight*.9;target.x-=(dx*Math.cos(th)+dy*Math.sin(th))*k;target.z-=(-dx*Math.sin(th)+dy*Math.cos(th))*k;target.x=Math.max(-300,Math.min(300,target.x));target.z=Math.max(-300,Math.min(300,target.z))}view()};
+ c.onpointerleave=()=>{if(!d)c.style.cursor="grab"};
  c.onpointerup=e=>{const click=d&&Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<5;d=null;if(!click)return;
   const ray=new T3.Raycaster();ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:-e.clientY/innerHeight*2+1},cam);
   for(const h of ray.intersectObjects([truck,gPts,gRoute],true)){let o=h.object;while(o){if(o.userData.truck)return go();if(o.userData.tip)return say(o.userData.tip);if(o.userData.i)return block(o.userData.i,$("mode").value);o=o.parent}}};
@@ -135,9 +137,9 @@ function info(){const g=got(),i=idx(),node=path[i]||D.depot,load=done()?0:g.redu
  $("top").innerHTML=[["Bins",Object.keys(D.bins).length],["Intersections",Object.keys(D.nodes).length],["Total waste",D.waste+" kg"],["Capacity",D.cap+" kg"],["Truck load",load+" kg"],["Truck node",node],["Status",status]].map(x=>`<span>${x[0]} <b>${x[1]}</b></span>`).join("");
  const R=runs[sel];let h="";
  if(runs.length>1)h+=runs.map((r,k)=>`<button data-run="${k}" class="${k==sel?"on":""}">Show ${r.label}: ${r.distance.toFixed(2)} km</button>`).join("");
- if(R){const rows=[["Selected",R.label],["Planned (start order)",R.planned.toFixed(2)+" km"],["Optimized",R.optimized==null?"not used":R.optimized.toFixed(2)+" km"],["Improvement",R.optimized==null?"–":((R.planned-R.optimized)/R.planned*100).toFixed(2)+"%"],["Nodes expanded (13 legs)",R.expanded],["Calculation time",R.ms.toFixed(1)+" ms"],["Current / final route",km(path).toFixed(2)+" km"],["Driven",km(path.slice(0,i+1)).toFixed(2)+" km"],["Collected",g.length+" / "+stops.length],["Truck position",node],["Time left (simulated)",path.length&&!done()?mins(path.slice(i)).toFixed(1)+" min":"–"],["Traffic decision",decision],["Rerouted",note],["Capacity",D.waste<=D.cap?"PASS":"FAIL"],["All bins once",R.valid?"PASS":"FAIL"],["Ends at station",path.at(-1)==D.end?"PASS":"FAIL"],["Blocked road ahead",path.slice(i).some((n,j,a)=>j&&blocked.some(e=>key(...e)==key(a[j-1],n)))?"FAIL":"Avoided"]];
+ if(R){const rows=[["Selected",R.label],["Execution type",R.execution_type||"Route execution"],["Planned (start order)",R.planned.toFixed(2)+" km"],["Optimized",R.optimized==null?"not used":R.optimized.toFixed(2)+" km"],["Improvement",R.optimized==null?"–":(R.planned>0?((R.planned-R.optimized)/R.planned*100).toFixed(2)+"%":"0.00%")],["Nodes expanded (13 legs)",R.expanded],["Calculation time",R.ms.toFixed(1)+" ms"],["Current / final route",km(path).toFixed(2)+" km"],["Driven",km(path.slice(0,i+1)).toFixed(2)+" km"],["Collected",g.length+" / "+stops.length],["Truck position",node],["Time left (simulated)",path.length&&!done()?mins(path.slice(i)).toFixed(1)+" min":"–"],["Traffic decision",decision],["Rerouted",note],["Capacity",D.waste<=D.cap?"PASS":"FAIL"],["All bins once",R.valid?"PASS":"FAIL"],["Ends at station",path.at(-1)==D.end?"PASS":"FAIL"],["Blocked road ahead",path.slice(i).some((n,j,a)=>j&&blocked.some(e=>key(...e)==key(a[j-1],n)))?"FAIL":"Avoided"]];
   h+="<table>"+rows.map(x=>`<tr><td>${x[0]}<td><b>${x[1]}</b>`).join("")+"</table><p>Sequence: "+[D.depot,...stops.map(x=>x[1]),D.end].join(" → ")+"</p>"}
- if(table.length)h+="<table><tr><td>Run<td>km<td>Nodes<td>ms"+table.map(r=>`<tr><td>${r.label}<td>${r.distance.toFixed(2)}<td>${r.expanded}<td>${r.ms.toFixed(1)}`).join("")+"</table><small>Unblocked network. Shortest distance and fewest nodes can be different rows.</small>";
+ if(comparisonRuns.length)h+="<h4>In-scope algorithm comparison ("+comparisonRuns.length+" unique runs)</h4><table><tr><td>Run<td>km<td>Nodes<td>ms"+comparisonRuns.map(r=>`<tr><td>${r.label}<td>${r.distance.toFixed(2)}<td>${r.expanded}<td>${r.ms.toFixed(1)}`).join("")+"</table><small>Unblocked network. Greedy Best First + Hill Climbing is excluded from this report comparison, but remains available in individual simulation for reference. Each in-scope pathfinder + route optimizer pair is recorded once. Shortest distance and fewest nodes can be different rows.</small>";
  $("rep").innerHTML=h}
 
 function load(k){clearTimeout(timer);timer=0;jams=[];decision="No jam yet";auto=false;sel=k;const R=runs[k];path=R.path.slice();stops=R.stops;pos=0;moving=false;blocked=[];old=null;note="No";draw()}
@@ -149,8 +151,8 @@ function block(at,kind="reroute"){if(!path.length||done())return say("Needs an u
  const e=[path[i-1],path[i]],have=stops.filter(s=>s[0]<=from).map(s=>s[1]);moving=false;auto=true;
  ask({op:kind,pf:runs[sel].pf,node:path[from],from,tail:path.slice(from),remaining:stops.map(s=>s[1]).filter(b=>!have.includes(b)),blocked:kind=="reroute"?[...blocked,e]:blocked,jams:kind=="jam"?[...jams,e]:jams,wait:+$("wait").value})}
 function apply(a){if(a.error)return say(a.error);
- if(a.op=="plan"){runs=a.runs;table.push(...a.runs);load(0);say("Route ready. Click the truck to start.")}
- if(a.op=="all"){table=a.runs;say("Comparison ready.")}
+ if(a.op=="plan"){runs=a.runs;load(0);say("Route ready. Click the truck to start.")}
+ if(a.op=="all"){comparisonRuns=a.runs.slice();info();say("In-scope comparison ready: "+comparisonRuns.length+" unique combinations.")}
  if(a.op=="reroute"||a.op=="jam"){const before=km(path),kept=stops.filter(s=>s[0]<=a.from);blocked=a.blocked;jams=a.jams;
   if(a.path){old=path.slice();path=path.slice(0,a.from+1).concat(a.path.slice(1));stops=kept.concat(a.stops.map(s=>[s[0]+a.from,s[1]]))}
   const d=km(path)-before,jam=a.op=="jam";
@@ -464,46 +466,174 @@ def legs(nodes, bins, pathfinder):
 
 
 def run(pathfinder, optimizer):
-    """One configuration, executed through the backend controller."""
+    """Run one configuration and return metrics tied to that exact execution."""
     B.ROAD_COST_CACHE.clear()
-    start = time.perf_counter()
-    picked = [x for x in (pathfinder, optimizer) if x]
-    result = B.execute_algorithm_selection(*picked)
-    pf = pathfinder or result["supporting_pathfinder"]
-    best = None
-    if optimizer:
-        r = result["results"][optimizer]
-        order = r.get("optimized_route", r.get("visit_order"))
+    started = time.perf_counter()
+
+    selected_algorithms = [x for x in (pathfinder, optimizer) if x]
+    result = B.execute_algorithm_selection(*selected_algorithms)
+
+    # An optimizer selected alone uses A* internally, but A* was not selected.
+    effective_pathfinder = pathfinder or result.get("supporting_pathfinder") or "A*"
+    optimizer_result = result["results"].get(optimizer) if optimizer else None
+
+    if optimizer_result:
+        order = optimizer_result.get(
+            "optimized_route",
+            optimizer_result.get("visit_order")
+        )
     else:
         order = B.get_all_bin_ids()
-    nodes = [B.DEPOT["node"]] + [B.get_collection_bin_node(x) for x in order] + [B.TRANSFER_STATION["node"]]
-    path, stops, expanded = legs(nodes, order, pf)
-    ms = (time.perf_counter() - start) * 1000
-    distance = B.calculate_path_distance(path, B.GRAPH)
+
+    if order is None:
+        raise ValueError("The selected algorithm did not return a collection-bin order.")
+
+    nodes = (
+        [B.DEPOT["node"]]
+        + [B.get_collection_bin_node(bin_id) for bin_id in order]
+        + [B.TRANSFER_STATION["node"]]
+    )
+    route_path, stops, expanded = legs(nodes, order, effective_pathfinder)
+    distance = B.calculate_path_distance(route_path, B.GRAPH)
+
     planned = distance
-    if optimizer == "Hill Climbing":
-        planned, best = r["initial_distance"], distance
-    label = f"{pf} + {optimizer or 'fixed bin order'}"
-    return dict(label=label, pf=pf, path=path, stops=stops, expanded=expanded, ms=ms, distance=distance,
-                planned=planned, optimized=best, valid=B.validate_collection_route(order)["route_valid"])
+    optimized = None
+    if optimizer_result:
+        route_result = optimizer_result.get("route_result", {})
+        reported_distance = (
+            optimizer_result.get("optimized_distance")
+            if optimizer == "Hill Climbing"
+            else route_result.get("total_distance")
+        )
+        if reported_distance is not None and not math.isclose(
+            distance, reported_distance, rel_tol=1e-7, abs_tol=1e-6
+        ):
+            raise ValueError(
+                f"Route distance mismatch for {optimizer}: "
+                f"reconstructed={distance:.8f} km, "
+                f"algorithm_reported={reported_distance:.8f} km."
+            )
+
+        if optimizer == "Hill Climbing":
+            planned = optimizer_result["initial_distance"]
+            optimized = distance
+
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    validation = B.validate_collection_route(order)
+    if not validation["route_valid"]:
+        raise ValueError("The generated collection route failed route validation.")
+
+    if pathfinder and optimizer:
+        label = f"{pathfinder} + {optimizer}"
+        execution_type = "Integrated pathfinder + route optimizer"
+    elif optimizer:
+        label = f"{optimizer} (A* supporting pathfinder)"
+        execution_type = "Single route optimizer; A* used internally as support"
+    else:
+        label = f"{pathfinder} (fixed bin order)"
+        execution_type = "Single pathfinding algorithm; fixed bin visit order"
+
+    comparison_id = (
+        f"{pathfinder}::{optimizer}" if pathfinder and optimizer else None
+    )
+
+    return dict(
+        label=label,
+        pf=effective_pathfinder,
+        optimizer=optimizer,
+        selected_pathfinder=pathfinder,
+        selected_algorithms=selected_algorithms,
+        supporting_pathfinder=(
+            effective_pathfinder if optimizer and not pathfinder else None
+        ),
+        execution_type=execution_type,
+        comparison_id=comparison_id,
+        path=route_path,
+        stops=stops,
+        expanded=expanded,
+        ms=elapsed_ms,
+        distance=distance,
+        planned=planned,
+        optimized=optimized,
+        valid=validation["route_valid"]
+    )
 
 
 def handle(q):
     if not B.validate_truck_capacity()["is_valid"]:
         raise ValueError("Total waste exceeds truck capacity.")
+
     if q["op"] == "all":
-        return dict(runs=[run(p, o) for p in B.PATHFINDING_ALGORITHMS for o in B.ROUTE_ORDERING_ALGORITHMS])
+        # Create the eleven in-scope pairs once, keyed by their identities.
+        # Greedy Best First + Hill Climbing remains available in individual
+        # simulation, but is intentionally excluded from the report comparison.
+        excluded_report_pair = "Greedy Best First::Hill Climbing"
+        unique_results = {}
+        for pathfinder in B.PATHFINDING_ALGORITHMS:
+            for optimizer in B.ROUTE_ORDERING_ALGORITHMS:
+                comparison_id = f"{pathfinder}::{optimizer}"
+                if comparison_id == excluded_report_pair:
+                    continue
+                if comparison_id in unique_results:
+                    continue
+                record = run(pathfinder, optimizer)
+                record["comparison_id"] = comparison_id
+                record["execution_type"] = "In-scope report comparison"
+                unique_results[comparison_id] = record
+
+        expected_ids = {
+            f"{pathfinder}::{optimizer}"
+            for pathfinder in B.PATHFINDING_ALGORITHMS
+            for optimizer in B.ROUTE_ORDERING_ALGORITHMS
+            if f"{pathfinder}::{optimizer}" != excluded_report_pair
+        }
+        if set(unique_results) != expected_ids or len(unique_results) != 11:
+            raise RuntimeError(
+                "The report comparison did not produce exactly 11 in-scope unique combinations."
+            )
+
+        return dict(runs=list(unique_results.values()))
+
     if q["op"] == "plan":
-        a, b = q["a1"], q["a2"] or None
-        if a == b:
+        first, second = q["a1"], q["a2"] or None
+        if first == second:
             raise ValueError("Select two different algorithms.")
-        picked = [x for x in (a, b) if x]
-        pfs = [x for x in picked if x in B.PATHFINDING_ALGORITHMS]
-        opts = [x for x in picked if x in B.ROUTE_ORDERING_ALGORITHMS]
-        if pfs and opts:
-            return dict(runs=[run(pfs[0], opts[0])])
-        return dict(runs=[run(p, None) for p in pfs] + [run(None, o) for o in opts])
-    # Reroute or jam: give the unchanged algorithms an adjusted copy of the graph
+
+        selected = [algorithm for algorithm in (first, second) if algorithm]
+        pathfinders = [
+            algorithm for algorithm in selected
+            if algorithm in B.PATHFINDING_ALGORITHMS
+        ]
+        optimizers = [
+            algorithm for algorithm in selected
+            if algorithm in B.ROUTE_ORDERING_ALGORITHMS
+        ]
+
+        # One pathfinder + one optimizer is an integrated execution.
+        if pathfinders and optimizers:
+            record = run(pathfinders[0], optimizers[0])
+            record["selected_algorithms"] = selected
+            return dict(runs=[record])
+
+        # Same-category selections are independent executions.
+        records = []
+        for pathfinder in pathfinders:
+            record = run(pathfinder, None)
+            record["selected_algorithms"] = selected
+            if len(selected) > 1:
+                record["execution_type"] = "Independent pathfinding comparison"
+            records.append(record)
+
+        for optimizer in optimizers:
+            record = run(None, optimizer)
+            record["selected_algorithms"] = selected
+            if len(selected) > 1:
+                record["execution_type"] = "Independent route-optimizer comparison"
+            records.append(record)
+
+        return dict(runs=records)
+
+    # Reroute or jam: use the unchanged algorithms on an adjusted graph copy.
     spread = lambda edges: {frozenset(o.split("-")) for e in edges for o in CITY["share"]["-".join(sorted(e))]}
     jams = spread(q["jams"])
     closed = spread(q["blocked"])
@@ -519,20 +649,34 @@ def handle(q):
         original = B.GRAPH
         fastest = max(B.ROAD_SPEEDS.values())
         try:
-            # Cost = travel time written as km at the fastest speed, so A* stays admissible
-            B.GRAPH = {n: [dict(c, distance=c["travel_time"] * (HEAVY if frozenset((n, c["node"])) in jams else 1) * fastest / 60)
-                           for c in cs if frozenset((n, c["node"])) not in hidden] for n, cs in original.items()}
+            # Cost = travel time expressed as km at the fastest speed.
+            B.GRAPH = {
+                n: [
+                    dict(
+                        c,
+                        distance=c["travel_time"]
+                        * (HEAVY if frozenset((n, c["node"])) in jams else 1)
+                        * fastest / 60
+                    )
+                    for c in cs if frozenset((n, c["node"])) not in hidden
+                ]
+                for n, cs in original.items()
+            }
             B.ROAD_COST_CACHE.clear()
-            nodes = [q["node"]] + [B.get_collection_bin_node(x) for x in q["remaining"]] + [B.TRANSFER_STATION["node"]]
+            nodes = (
+                [q["node"]]
+                + [B.get_collection_bin_node(bin_id) for bin_id in q["remaining"]]
+                + [B.TRANSFER_STATION["node"]]
+            )
             return legs(nodes, q["remaining"], q["pf"])
         finally:
             B.GRAPH = original
             B.ROAD_COST_CACHE.clear()
 
-    out = {k: q[k] for k in ("from", "blocked", "jams")}
+    out = {key: q[key] for key in ("from", "blocked", "jams")}
     if q["op"] == "reroute":
-        path, stops, expanded = detour(closed)
-        return dict(out, path=path, stops=stops, expanded=expanded)
+        route_path, route_stops, expanded = detour(closed)
+        return dict(out, path=route_path, stops=route_stops, expanded=expanded)
 
     new = spread(q["jams"][-1:])
     through = minutes(q["tail"])
@@ -546,9 +690,10 @@ def handle(q):
         plan = detour(closed | new)
         times["Detour"] = minutes(plan[0])
     except ValueError:
-        pass  # no other road exists
+        pass  # No alternative road exists.
+
     choice = min(times, key=times.get)
-    out.update(choice=choice, times={k: round(v, 1) for k, v in times.items()})
+    out.update(choice=choice, times={key: round(value, 1) for key, value in times.items()})
     if choice == "Detour":
         out.update(path=plan[0], stops=plan[1], expanded=plan[2])
     return out
